@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_16_010000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_26_000000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -297,6 +297,36 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_010000) do
     t.index ["key"], name: "index_solid_queue_semaphores_on_key", unique: true
   end
 
+  create_table "sourdough_entries", force: :cascade do |t|
+    t.bigint "sourdough_session_id", null: false
+    t.text "note", null: false
+    t.datetime "logged_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["sourdough_session_id"], name: "index_sourdough_entries_on_sourdough_session_id"
+  end
+
+  create_table "sourdough_ingredients", force: :cascade do |t|
+    t.bigint "sourdough_session_id", null: false
+    t.string "name", null: false
+    t.decimal "quantity"
+    t.string "unit"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["sourdough_session_id"], name: "index_sourdough_ingredients_on_sourdough_session_id"
+  end
+
+  create_table "sourdough_sessions", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "title"
+    t.datetime "started_at", null: false
+    t.datetime "ended_at"
+    t.text "final_notes"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["user_id"], name: "index_sourdough_sessions_on_user_id"
+  end
+
   create_table "tag_pins", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.bigint "tag_id", null: false
@@ -338,6 +368,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_010000) do
     t.boolean "show_snack", default: true, null: false
     t.integer "home_view", default: 0, null: false
     t.boolean "tandoor_import_enabled", default: false, null: false
+    t.boolean "sourdough_journal_enabled", default: false, null: false
     t.index ["email"], name: "index_users_on_email", unique: true
   end
 
@@ -367,6 +398,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_16_010000) do
   add_foreign_key "solid_queue_ready_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_recurring_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
   add_foreign_key "solid_queue_scheduled_executions", "solid_queue_jobs", column: "job_id", on_delete: :cascade
+  add_foreign_key "sourdough_entries", "sourdough_sessions"
+  add_foreign_key "sourdough_ingredients", "sourdough_sessions"
+  add_foreign_key "sourdough_sessions", "users"
   add_foreign_key "tag_pins", "tags"
   add_foreign_key "tag_pins", "users"
   add_foreign_key "tandoor_imports", "users"

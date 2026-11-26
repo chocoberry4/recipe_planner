@@ -48,6 +48,19 @@
       </div>
       <p class="font-display text-base font-semibold text-ink">{{ dayNumberLabel(day) }}</p>
 
+      <router-link
+        v-for="item in sourdoughFor(day)"
+        :key="item.session.id"
+        :to="`/sourdough/${item.session.id}`"
+        class="mt-2 block rounded-lg border border-accent/40 bg-accent-soft px-2 py-1 text-sm text-ink/80 transition-colors hover:border-accent"
+      >
+        <span class="block text-[10px] font-semibold uppercase tracking-wide text-accent-dark">
+          Sourdough session<template v-if="item.inProgress"> · in progress</template>
+        </span>
+        <span class="block truncate">{{ sessionName(item.session) }}</span>
+        <span v-if="item.dayLabel" class="block text-xs text-ink/50">{{ item.dayLabel }}</span>
+      </router-link>
+
       <div
         v-for="slot in MEAL_TYPES"
         :key="slot"
@@ -129,17 +142,31 @@
     >
       {{ label }}
     </div>
-    <button
+    <div
       v-for="day in monthGridDays"
       :key="toISODate(day)"
-      type="button"
-      class="flex min-h-20 flex-col items-start gap-1 bg-white p-2 text-left transition-colors hover:bg-cream cursor-pointer"
+      role="button"
+      tabindex="0"
+      class="flex min-h-20 min-w-0 flex-col items-start gap-1 bg-white p-2 text-left transition-colors hover:bg-cream cursor-pointer"
       :class="isCurrentMonth(day) ? 'text-ink' : 'text-ink/30'"
       @click="selectDay(day)"
+      @keydown.enter="selectDay(day)"
+      @keydown.space.prevent="selectDay(day)"
     >
       <span class="text-sm font-medium" :class="{ 'rounded-full bg-accent px-1.5 text-white': isToday(day) }">
         {{ day.getDate() }}
       </span>
+      <router-link
+        v-for="item in sourdoughFor(day)"
+        :key="item.session.id"
+        :to="`/sourdough/${item.session.id}`"
+        class="block w-full truncate rounded bg-accent-soft px-1 text-[11px] font-medium leading-snug text-accent-dark hover:underline"
+        :title="`Sourdough session: ${sessionName(item.session)}${item.dayLabel ? ' (' + item.dayLabel + ')' : ''}`"
+        @click.stop
+        @keydown.enter.stop
+      >
+        Sourdough: {{ sessionName(item.session) }}
+      </router-link>
       <div v-if="plansForDay(day).length" class="w-full space-y-0.5">
         <p
           v-for="plan in plansForDay(day).slice(0, MAX_MONTH_CELL_PLANS)"
@@ -153,7 +180,7 @@
           +{{ plansForDay(day).length - MAX_MONTH_CELL_PLANS }} more
         </p>
       </div>
-    </button>
+    </div>
   </div>
 
   <CopyToDayModal
@@ -172,6 +199,8 @@ import { useMealPlansStore } from '../stores/mealPlans'
 import { useAuthStore } from '../stores/auth'
 import { startOfWeek, addDays, addMonths, toISODate, weekDays as weekDaysFn, monthGridWeeks, weekRangeLabel, monthLabel } from '../lib/calendar'
 import { visibleMealTypes, groupPlansBySlot, groupPlansByDate, MAX_MONTH_CELL_PLANS, slotLabel, weekdayLabel, dayNumberLabel } from '../lib/mealPlanSlots'
+import { useSourdoughStore } from '../stores/sourdough'
+import { groupSessionsByDate, sessionName } from '../lib/sourdough'
 import RecipePicker from '../components/RecipePicker.vue'
 import CopyToDayModal from '../components/CopyToDayModal.vue'
 
@@ -181,6 +210,15 @@ const mealPlans = useMealPlansStore()
 const auth = useAuthStore()
 
 const MEAL_TYPES = computed(() => visibleMealTypes(auth.user))
+
+const sourdough = useSourdoughStore()
+const sessionsByDate = computed(() =>
+  auth.user?.sourdough_journal_enabled ? groupSessionsByDate(sourdough.sessions) : new Map()
+)
+
+function sourdoughFor(day) {
+  return sessionsByDate.value.get(toISODate(day)) || []
+}
 
 const view = ref('week')
 const currentDate = ref(new Date())
@@ -313,6 +351,7 @@ async function loadRange() {
 watch([ view, currentDate ], loadRange)
 
 onMounted(async () => {
+  if (auth.user?.sourdough_journal_enabled) sourdough.fetchAll()
   const response = await fetch('/api/v1/recipes', { credentials: 'include' })
   if (response.ok) allRecipes.value = await response.json()
   await loadRange()

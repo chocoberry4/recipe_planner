@@ -1,12 +1,12 @@
 <template>
   <div class="min-h-screen bg-cream text-ink flex flex-col">
     <header class="sticky top-0 z-10 border-b border-line bg-cream/90 backdrop-blur">
-      <nav class="max-w-6xl mx-auto flex items-center justify-between px-4 py-3">
+      <nav class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
         <router-link to="/" class="font-display text-xl font-semibold tracking-tight">
           Plate.it
         </router-link>
 
-        <div class="flex items-center gap-5 text-sm">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm sm:gap-x-5">
           <router-link to="/recipes" class="text-ink/70 hover:text-accent transition-colors">
             Recipes
           </router-link>
@@ -17,6 +17,13 @@
             </router-link>
             <router-link to="/shopping-list" class="text-ink/70 hover:text-accent transition-colors">
               Shopping list
+            </router-link>
+            <router-link
+              v-if="auth.user.sourdough_journal_enabled"
+              to="/sourdough"
+              class="text-ink/70 hover:text-accent transition-colors"
+            >
+              Sourdough
             </router-link>
             <router-link to="/settings" class="text-ink/70 hover:text-accent transition-colors">
               Settings

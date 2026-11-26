@@ -20,7 +20,8 @@ module Api
       private
 
       def preferences_params
-        params.permit(:show_breakfast, :show_lunch, :show_dinner, :show_snack, :home_view, :tandoor_import_enabled)
+        params.permit(:show_breakfast, :show_lunch, :show_dinner, :show_snack, :home_view,
+                      :tandoor_import_enabled, :sourdough_journal_enabled)
       end
     end
   end

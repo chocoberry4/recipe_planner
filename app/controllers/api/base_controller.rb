@@ -80,7 +80,8 @@ class Api::BaseController < ApplicationController
       show_dinner: user.show_dinner,
       show_snack: user.show_snack,
       home_view: user.home_view,
-      tandoor_import_enabled: user.tandoor_import_enabled
+      tandoor_import_enabled: user.tandoor_import_enabled,
+      sourdough_journal_enabled: user.sourdough_journal_enabled
     }
   end
 end

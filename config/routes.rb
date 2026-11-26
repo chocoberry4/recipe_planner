@@ -13,6 +13,11 @@ Rails.application.routes.draw do
       resources :shopping_items, only: %i[index create update destroy] do
         delete :checked, action: :destroy_checked, on: :collection
       end
+      resources :sourdough_sessions, only: %i[index show create update destroy] do
+        resources :entries, only: %i[create update destroy], controller: "sourdough_entries"
+        resources :ingredients, only: %i[create update destroy], controller: "sourdough_ingredients"
+        resource :image, only: %i[create destroy], controller: "sourdough_images"
+      end
       resource :pinned_tags, only: %i[show update]
       resource :user_preferences, only: %i[show update]
       resources :tandoor_imports, only: %i[create show]
