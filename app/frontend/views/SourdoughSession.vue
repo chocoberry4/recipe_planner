@@ -52,15 +52,13 @@
       <ul v-if="session.ingredients.length" class="mt-3 divide-y divide-line rounded-xl border border-line bg-white">
         <li v-for="ingredient in session.ingredients" :key="ingredient.id" class="px-4 py-3">
           <form v-if="editingIngredient?.id === ingredient.id" class="flex flex-wrap gap-2" @submit.prevent="saveIngredient">
-            <input v-model="editingIngredient.quantity" type="number" min="0" step="any" aria-label="Quantity" :class="[ inputClass, 'w-24' ]" />
-            <input v-model="editingIngredient.unit" type="text" aria-label="Unit" :class="[ inputClass, 'w-20' ]" />
-            <input v-model="editingIngredient.name" type="text" aria-label="Ingredient name" :class="[ inputClass, 'min-w-0 flex-1' ]" />
-            <button type="submit" :class="primaryButton">Save</button>
+            <input v-model="editingIngredient.text" type="text" maxlength="200" aria-label="Ingredient" :class="[ inputClass, 'min-w-40 flex-1' ]" />
+            <button type="submit" :class="primaryButton" :disabled="!editingIngredient.text.trim()">Save</button>
             <button type="button" :class="secondaryButton" @click="editingIngredient = null">Cancel</button>
           </form>
           <div v-else class="flex items-center gap-3">
             <span class="min-w-0 flex-1 break-words text-ink/85">{{ ingredientText(ingredient) }}</span>
-            <button type="button" :class="linkButton" :aria-label="`Edit ${ingredient.name}`" @click="editIngredient(ingredient)">Edit</button>
+            <button type="button" :class="linkButton" :aria-label="`Edit ${ingredientText(ingredient)}`" @click="editIngredient(ingredient)">Edit</button>
             <button
               type="button"
               :class="linkButton"
@@ -71,10 +69,8 @@
         </li>
       </ul>
       <form class="mt-3 flex flex-wrap gap-2" @submit.prevent="addIngredient">
-        <input v-model="newIngredient.quantity" type="number" min="0" step="any" inputmode="decimal" placeholder="Qty" aria-label="New ingredient quantity" :class="[ inputClass, 'w-24' ]" />
-        <input v-model="newIngredient.unit" type="text" placeholder="Unit (g)" aria-label="New ingredient unit" autocapitalize="off" :class="[ inputClass, 'w-24' ]" />
-        <input v-model="newIngredient.name" type="text" placeholder="Ingredient, e.g. strong white flour" aria-label="New ingredient name" :class="[ inputClass, 'min-w-40 flex-1' ]" />
-        <button type="submit" :class="primaryButton" :disabled="!newIngredient.name.trim()">Add ingredient</button>
+        <input v-model="newIngredient" type="text" maxlength="200" placeholder="e.g. 500g strong white flour" aria-label="New ingredient" :class="[ inputClass, 'min-w-40 flex-1' ]" />
+        <button type="submit" :class="primaryButton" :disabled="!newIngredient.trim()">Add ingredient</button>
       </form>
     </section>
 
@@ -85,7 +81,13 @@
         <li v-for="entry in session.entries" :key="entry.id" class="rounded-xl border border-line bg-white px-4 py-3">
           <form v-if="editingEntry?.id === entry.id" class="space-y-2" @submit.prevent="saveEntry">
             <input v-model="editingEntry.loggedAt" type="datetime-local" aria-label="Entry time" :class="inputClass" />
-            <textarea v-model="editingEntry.note" rows="3" aria-label="Entry text" :class="[ inputClass, 'w-full' ]"></textarea>
+            <textarea
+              v-model="editingEntry.note"
+              rows="3"
+              aria-label="Entry text"
+              :class="[ inputClass, 'w-full' ]"
+              @keydown.enter.exact="submitOnEnter"
+            ></textarea>
             <div class="flex gap-2">
               <button type="submit" :class="primaryButton" :disabled="!editingEntry.note.trim()">Save</button>
               <button type="button" :class="secondaryButton" @click="editingEntry = null">Cancel</button>
@@ -112,7 +114,9 @@
           placeholder="What are you doing? e.g. First set of stretch and folds"
           aria-label="New log entry"
           :class="[ inputClass, 'w-full' ]"
+          @keydown.enter.exact="submitOnEnter"
         ></textarea>
+        <p v-if="enterSubmits" class="mt-1 text-xs text-ink/50">Enter to add, Shift+Enter for a new line.</p>
         <button type="submit" :class="[ primaryButton, 'mt-2 w-full sm:w-auto' ]" :disabled="!newNote.trim() || addingEntry">
           Add entry
         </button>
@@ -173,7 +177,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSourdoughStore } from '../stores/sourdough'
 import { sessionName, formatDateTime, formatElapsed, toLocalInput, fromLocalInput } from '../lib/sourdough'
@@ -266,34 +270,32 @@ function saveNotes() {
 }
 
 // --- Ingredients ---
-const newIngredient = reactive({ quantity: '', unit: '', name: '' })
+const newIngredient = ref('')
 const editingIngredient = ref(null)
 
+// One free-text line, stored whole as the name. Ingredients saved with a
+// separate quantity/unit (from before the single box, or a restored backup)
+// display and edit as the same kind of line.
 function ingredientText(ingredient) {
   return [ formatQuantity(ingredient.quantity), ingredient.unit, ingredient.name ].filter(Boolean).join(' ')
 }
 
-function ingredientAttributes({ quantity, unit, name }) {
-  return { name, unit, quantity: quantity === '' ? null : quantity }
+function ingredientAttributes(text) {
+  return { name: text, quantity: null, unit: null }
 }
 
 async function addIngredient() {
-  const ok = await run(sourdough.addIngredient(session.value.id, ingredientAttributes(newIngredient)))
-  if (ok) Object.assign(newIngredient, { quantity: '', unit: '', name: '' })
+  const ok = await run(sourdough.addIngredient(session.value.id, ingredientAttributes(newIngredient.value)))
+  if (ok) newIngredient.value = ''
 }
 
 function editIngredient(ingredient) {
-  editingIngredient.value = {
-    id: ingredient.id,
-    name: ingredient.name,
-    unit: ingredient.unit || '',
-    quantity: ingredient.quantity ?? '',
-  }
+  editingIngredient.value = { id: ingredient.id, text: ingredientText(ingredient) }
 }
 
 async function saveIngredient() {
-  const { id } = editingIngredient.value
-  const ok = await run(sourdough.updateIngredient(session.value.id, id, ingredientAttributes(editingIngredient.value)))
+  const { id, text } = editingIngredient.value
+  const ok = await run(sourdough.updateIngredient(session.value.id, id, ingredientAttributes(text)))
   if (ok) editingIngredient.value = null
 }
 
@@ -303,7 +305,23 @@ const addingEntry = ref(false)
 const editingEntry = ref(null)
 const entryToDelete = ref(null)
 
+// Enter submits on computers only. On touch devices (a coarse primary
+// pointer) there's no Shift+Enter, so Return stays a new line and the
+// button submits.
+const enterSubmits = !window.matchMedia('(pointer: coarse)').matches
+
+// Bound with `.exact`, so Shift+Enter (and other modified Enters) keep the
+// textarea's normal new line. An Enter that's only confirming an IME
+// composition (predictive/CJK input) is left alone.
+function submitOnEnter(event) {
+  if (!enterSubmits || event.isComposing) return
+  event.preventDefault()
+  event.target.form.requestSubmit()
+}
+
 async function addEntry() {
+  // Enter bypasses the disabled button, so the same guards apply here.
+  if (!newNote.value.trim() || addingEntry.value) return
   addingEntry.value = true
   const ok = await run(sourdough.addEntry(session.value.id, newNote.value))
   addingEntry.value = false
@@ -317,6 +335,7 @@ function editEntry(entry) {
 
 async function saveEntry() {
   const { id, note, loggedAt, originalLoggedAt } = editingEntry.value
+  if (!note.trim()) return
   const attributes = { note }
   if (loggedAt && loggedAt !== originalLoggedAt) attributes.logged_at = fromLocalInput(loggedAt)
   const ok = await run(sourdough.updateEntry(session.value.id, id, attributes))
