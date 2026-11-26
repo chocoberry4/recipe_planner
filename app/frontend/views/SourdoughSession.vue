@@ -149,8 +149,9 @@
         <button v-if="session.image_url" type="button" :class="secondaryButton" @click="run(sourdough.removeImage(session.id))">
           Remove photo
         </button>
-        <span v-if="uploading" class="self-center text-sm text-ink/60">Uploading...</span>
+        <span v-if="uploading" class="self-center text-sm text-ink/60" role="status">Uploading...</span>
       </div>
+      <p v-if="photoError" class="mt-2 text-sm text-accent-dark" role="alert">{{ photoError }}</p>
     </section>
 
     <div class="mt-10 border-t border-line pt-6">
@@ -350,16 +351,30 @@ function deleteEntry() {
 
 // --- Photo ---
 const uploading = ref(false)
+// Shown beside the photo buttons: the page's top error is far out of view here.
+const photoError = ref(null)
 
 async function uploadPhoto(event) {
   const input = event.target
   const file = input.files?.[0]
-  input.value = '' // so picking the same file again still fires `change`
-  if (!file) return
+  photoError.value = null
+  if (!file) {
+    photoError.value = 'No photo was received. Please try again.'
+    return
+  }
 
   uploading.value = true
-  await run(sourdough.uploadImage(session.value.id, await resizeImage(file)))
-  uploading.value = false
+  try {
+    const result = await sourdough.uploadImage(session.value.id, await resizeImage(file))
+    if (!result.ok) photoError.value = result.errors.join(', ')
+  } catch (e) {
+    photoError.value = `Couldn't read that photo (${e.message || e.name}). Please try again.`
+  } finally {
+    uploading.value = false
+    // Cleared only once the photo has been read, so picking the same file again
+    // still fires `change`.
+    input.value = ''
+  }
 }
 
 async function deleteSession() {
