@@ -126,6 +126,8 @@
     </div>
     <p v-if="saveError" class="mt-3 text-sm text-accent-dark">{{ saveError }}</p>
   </section>
+
+  <BackupSettings @restored="loadTags" />
 </template>
 
 <script setup>
@@ -133,6 +135,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useThemeStore } from '../stores/theme'
 import { useAuthStore } from '../stores/auth'
 import { csrfToken } from '../lib/csrf'
+import BackupSettings from '../components/BackupSettings.vue'
 
 const theme = useThemeStore()
 const auth = useAuthStore()
@@ -196,7 +199,8 @@ function toggleSourdoughJournal() {
   savePreferences({ sourdough_journal_enabled: !auth.user.sourdough_journal_enabled })
 }
 
-onMounted(async () => {
+// Also re-run after a backup restore, which can bring tags and pins back.
+async function loadTags() {
   try {
     const [ recipesResponse, pinnedResponse ] = await Promise.all([
       fetch('/api/v1/recipes', { credentials: 'include' }),
@@ -217,7 +221,9 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
+
+onMounted(loadTags)
 
 async function togglePin(tag) {
   const next = new Set(pinnedIds.value)

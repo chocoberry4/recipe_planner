@@ -18,6 +18,7 @@ Rails.application.routes.draw do
         resources :ingredients, only: %i[create update destroy], controller: "sourdough_ingredients"
         resource :image, only: %i[create destroy], controller: "sourdough_images"
       end
+      resource :data_backup, only: %i[show create]
       resource :pinned_tags, only: %i[show update]
       resource :user_preferences, only: %i[show update]
       resources :tandoor_imports, only: %i[create show]
