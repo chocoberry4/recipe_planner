@@ -66,6 +66,9 @@ RSpec.describe "User data export and import" do
     session = create(:sourdough_session, user: user, title: "Weekend loaf", started_at: 2.days.ago,
                                          ended_at: 1.day.ago, final_notes: "Open crumb")
     create(:sourdough_entry, sourdough_session: session, note: "Autolyse", logged_at: 2.days.ago)
+    photo_only = session.entries.build(note: "", logged_at: 1.day.ago)
+    attach_png(photo_only)
+    photo_only.save!
     create(:sourdough_ingredient, sourdough_session: session)
     attach_png(session)
     recipe.reload
@@ -88,7 +91,8 @@ RSpec.describe "User data export and import" do
       end
       recipe.delete("ref")
     end
-    (data["recipes"] + data["sourdough_sessions"]).each do |record|
+    entries = data["sourdough_sessions"].flat_map { |s| s["entries"] }
+    (data["recipes"] + data["sourdough_sessions"] + entries).each do |record|
       record["image"] &&= record["image"]["filename"]
       record.delete("updated_at") # photo processing touches the record afterwards
     end
@@ -109,6 +113,24 @@ RSpec.describe "User data export and import" do
     expect(snapshot(target)).to eq(snapshot(source))
     expect(target.recipes.first.image.download.bytesize).to eq(PNG.bytesize)
     expect(target.sourdough_sessions.first.image.download.bytesize).to eq(PNG.bytesize)
+    photo_only = target.sourdough_sessions.first.entries.find_by!(note: "")
+    expect(photo_only.image.download.bytesize).to eq(PNG.bytesize)
+  end
+
+  it "keeps the rest of a session when a photo-only entry's photo is unusable" do
+    path = zip_with("data.json" => backup_json(sourdough_sessions: [ {
+      started_at: Time.current.iso8601(6), created_at: Time.current.iso8601(6),
+      entries: [
+        { note: "", logged_at: Time.current.iso8601(6), image: { path: "images/gone.jpg" } },
+        { note: "Folded", logged_at: Time.current.iso8601(6) }
+      ]
+    } ]))
+
+    result = UserDataImporter.call(path, user: source)
+
+    expect(result.imported[:sourdough_sessions]).to eq(1)
+    expect(source.sourdough_sessions.first.entries.pluck(:note)).to eq([ "Folded" ])
+    expect(result.errors).to eq([ "Photo for sourdough log entry couldn't be restored" ])
   end
 
   it "brings back records that were lost, and skips the ones still there" do

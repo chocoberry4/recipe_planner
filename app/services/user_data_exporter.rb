@@ -125,7 +125,9 @@ class UserDataExporter
   end
 
   def sourdough_sessions
-    scope = @user.sourdough_sessions.includes(:entries, :ingredients, { image_attachment: :blob })
+    scope = @user.sourdough_sessions.includes(
+      { entries: { image_attachment: :blob } }, :ingredients, { image_attachment: :blob }
+    )
 
     scope.order(:id).map do |session|
       {
@@ -136,7 +138,12 @@ class UserDataExporter
         **timestamps(session),
         image: image_reference(session.image, "sourdough-#{session.id}"),
         entries: session.entries.sort_by(&:id).map do |entry|
-          { note: entry.note, logged_at: time(entry.logged_at), **timestamps(entry) }
+          {
+            note: entry.note,
+            logged_at: time(entry.logged_at),
+            **timestamps(entry),
+            image: image_reference(entry.image, "sourdough-entry-#{entry.id}")
+          }
         end,
         ingredients: session.ingredients.sort_by(&:id).map do |ingredient|
           {

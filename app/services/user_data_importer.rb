@@ -172,15 +172,23 @@ class UserDataImporter
     session = @user.sourdough_sessions.create!(
       row.slice("title", "started_at", "ended_at", "final_notes", "created_at", "updated_at")
     )
-    Array(row["entries"]).each do |entry|
-      session.entries.create!(entry.slice("note", "logged_at", "created_at", "updated_at"))
-    end
+    Array(row["entries"]).each { |entry| restore_sourdough_entry(session, entry) }
     Array(row["ingredients"]).each do |ingredient|
       session.ingredients.create!(ingredient.slice("name", "quantity", "unit", "created_at", "updated_at"))
     end
 
     attach_image(session, row["image"], "sourdough session")
     :imported
+  end
+
+  def restore_sourdough_entry(session, row)
+    entry = session.entries.build(row.slice("note", "logged_at", "created_at", "updated_at"))
+    attach_image(entry, row["image"], "sourdough log entry")
+    # An entry that was only a photo has nothing left if the photo is lost;
+    # that has been reported, so don't fail the whole session over it.
+    return session.entries.delete(entry) if row["image"] && entry.note.blank? && !entry.image.attached?
+
+    entry.save!
   end
 
   # A bad or missing photo is reported, but the record it belongs to is kept.

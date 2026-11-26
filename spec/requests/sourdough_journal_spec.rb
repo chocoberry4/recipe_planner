@@ -163,6 +163,75 @@ RSpec.describe "Sourdough journal", type: :request do
     end
   end
 
+  describe "log entry photos" do
+    before { log_in_as(user) }
+
+    def photo(content_type = "image/jpeg")
+      Rack::Test::UploadedFile.new(StringIO.new("fake"), content_type, original_filename: "dough.jpg")
+    end
+
+    def entry_with_photo(note: "Shaped")
+      post "#{base}/#{record.id}/entries", params: { sourdough_entry: { note: note, image: photo } }
+      record.entries.last
+    end
+
+    it "saves text and a photo together" do
+      entry = entry_with_photo
+
+      expect(response).to have_http_status(:created)
+      expect(entry.image).to be_attached
+      expect(response.parsed_body["entries"].first["image_url"]).to include("/rails/active_storage/")
+    end
+
+    it "accepts a photo with no text" do
+      entry = entry_with_photo(note: "")
+
+      expect(response).to have_http_status(:created)
+      expect(entry.note).to eq("")
+    end
+
+    it "saves nothing when the file isn't an image" do
+      post "#{base}/#{record.id}/entries", params: { sourdough_entry: { note: "hi", image: photo("text/plain") } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(record.entries.count).to eq(0)
+    end
+
+    it "won't treat a string as a reference to a stored file" do
+      blob = ActiveStorage::Blob.create_and_upload!(io: StringIO.new("x"), filename: "other.jpg")
+
+      post "#{base}/#{record.id}/entries", params: { sourdough_entry: { note: "hi", image: blob.signed_id } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(record.entries.count).to eq(0)
+    end
+
+    it "adds, keeps and removes the photo on an existing entry" do
+      entry = create(:sourdough_entry, sourdough_session: record)
+      path = "#{base}/#{record.id}/entries/#{entry.id}"
+
+      patch path, params: { sourdough_entry: { image: photo } }
+      expect(entry.reload.image).to be_attached
+
+      patch path, params: { sourdough_entry: { note: "Edited" } }
+      expect(entry.reload.image).to be_attached
+
+      patch path, params: { sourdough_entry: { remove_image: true } }
+      expect(response).to have_http_status(:ok)
+      expect(entry.reload.image).not_to be_attached
+      expect(entry.note).to eq("Edited")
+    end
+
+    it "keeps the photo if removing it would leave the entry empty" do
+      entry = entry_with_photo(note: "")
+
+      patch "#{base}/#{record.id}/entries/#{entry.id}", params: { sourdough_entry: { remove_image: true } }
+
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(entry.reload.image).to be_attached
+    end
+  end
+
   describe "ingredients" do
     before { log_in_as(user) }
 

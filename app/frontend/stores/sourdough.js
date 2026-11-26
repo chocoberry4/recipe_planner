@@ -26,6 +26,17 @@ async function request(url, method = 'GET', body = undefined) {
   }
 }
 
+// Entries are sent as multipart only when there's a photo to go with them.
+function entryBody({ image, ...attributes }) {
+  if (!image) return { sourdough_entry: attributes }
+
+  const form = new FormData()
+  for (const [ key, value ] of Object.entries({ ...attributes, image })) {
+    form.append(`sourdough_entry[${key}]`, value)
+  }
+  return form
+}
+
 export const useSourdoughStore = defineStore('sourdough', {
   state: () => ({
     sessions: [],
@@ -60,12 +71,12 @@ export const useSourdoughStore = defineStore('sourdough', {
       return result
     },
 
-    async addEntry(id, note) {
-      return this.apply(await request(`${BASE}/${id}/entries`, 'POST', { sourdough_entry: { note } }))
+    async addEntry(id, attributes) {
+      return this.apply(await request(`${BASE}/${id}/entries`, 'POST', entryBody(attributes)))
     },
 
     async updateEntry(id, entryId, attributes) {
-      return this.apply(await request(`${BASE}/${id}/entries/${entryId}`, 'PATCH', { sourdough_entry: attributes }))
+      return this.apply(await request(`${BASE}/${id}/entries/${entryId}`, 'PATCH', entryBody(attributes)))
     },
 
     async removeEntry(id, entryId) {

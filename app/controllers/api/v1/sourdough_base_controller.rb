@@ -30,6 +30,14 @@ module Api
         render json: reloaded, serializer: SourdoughSessionSerializer, status: status
       end
 
+      # nil when the upload is acceptable, otherwise why it isn't.
+      def image_problem(file)
+        return "No image file was uploaded" if file.blank? || !file.respond_to?(:content_type)
+        return "Image must be a JPEG, PNG, WEBP, or GIF" unless Recipe::ALLOWED_IMAGE_CONTENT_TYPES.include?(file.content_type)
+
+        "Image must be smaller than 15MB" if file.size > SourdoughPhoto::MAX_IMAGE_BYTES
+      end
+
       def render_errors(record)
         render_messages(record.errors.full_messages)
       end

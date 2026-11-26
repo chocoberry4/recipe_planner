@@ -88,8 +88,12 @@
               :class="[ inputClass, 'w-full' ]"
               @keydown.enter.exact="submitOnEnter"
             ></textarea>
+            <img v-if="editedPhotoUrl" :src="editedPhotoUrl" alt="Photo for this entry" class="max-h-48 rounded-lg border border-line" />
+            <PhotoPicker :on-photo="chooseEditedPhoto" :has-photo="!!editedPhotoUrl" @busy="preparingEdit = $event">
+              <button v-if="editedPhotoUrl" type="button" :class="secondaryButton" @click="removeEditedPhoto">Remove photo</button>
+            </PhotoPicker>
             <div class="flex gap-2">
-              <button type="submit" :class="primaryButton" :disabled="!editingEntry.note.trim()">Save</button>
+              <button type="submit" :class="primaryButton" :disabled="!canSaveEntry">Save</button>
               <button type="button" :class="secondaryButton" @click="editingEntry = null">Cancel</button>
             </div>
           </form>
@@ -103,7 +107,10 @@
                 <button type="button" :class="linkButton" aria-label="Delete entry" @click="entryToDelete = entry">Delete</button>
               </span>
             </div>
-            <p class="mt-1 whitespace-pre-line break-words text-ink/85">{{ entry.note }}</p>
+            <p v-if="entry.note" class="mt-1 whitespace-pre-line break-words text-ink/85">{{ entry.note }}</p>
+            <a v-if="entry.image_url" :href="entry.image_url" target="_blank" rel="noopener" class="mt-2 block w-fit">
+              <img :src="entry.image_url" alt="Photo for this log entry" loading="lazy" class="max-h-80 rounded-lg border border-line" />
+            </a>
           </template>
         </li>
       </ol>
@@ -117,8 +124,12 @@
           @keydown.enter.exact="submitOnEnter"
         ></textarea>
         <p v-if="enterSubmits" class="mt-1 text-xs text-ink/50">Enter to add, Shift+Enter for a new line.</p>
-        <button type="submit" :class="[ primaryButton, 'mt-2 w-full sm:w-auto' ]" :disabled="!newNote.trim() || addingEntry">
-          Add entry
+        <img v-if="newPhotoUrl" :src="newPhotoUrl" alt="Photo to add" class="mt-2 max-h-48 rounded-lg border border-line" />
+        <PhotoPicker class="mt-2" :on-photo="chooseNewPhoto" :has-photo="!!newPhotoFile" @busy="preparingNew = $event">
+          <button v-if="newPhotoFile" type="button" :class="secondaryButton" @click="setNewPhoto(null)">Remove photo</button>
+        </PhotoPicker>
+        <button type="submit" :class="[ primaryButton, 'mt-3 w-full sm:w-auto' ]" :disabled="!canAddEntry">
+          {{ addingEntry ? 'Adding...' : 'Add entry' }}
         </button>
       </form>
     </section>
@@ -136,22 +147,11 @@
       <button v-if="notesChanged" type="button" :class="[ primaryButton, 'mt-2' ]" @click="saveNotes">Save notes</button>
 
       <img v-if="session.image_url" :src="session.image_url" alt="Photo of the dough" class="mt-4 w-full rounded-xl border border-line" />
-      <div class="mt-3 flex flex-wrap gap-2">
-        <!-- `capture` opens the camera directly on phones; the second input offers the photo library. -->
-        <label :class="[ secondaryButton, uploading ? 'pointer-events-none opacity-50' : '' ]">
-          Take photo
-          <input type="file" accept="image/*" capture="environment" class="sr-only" @change="uploadPhoto" />
-        </label>
-        <label :class="[ secondaryButton, uploading ? 'pointer-events-none opacity-50' : '' ]">
-          {{ session.image_url ? 'Replace from library' : 'Choose from library' }}
-          <input type="file" accept="image/*" class="sr-only" @change="uploadPhoto" />
-        </label>
+      <PhotoPicker class="mt-3" :on-photo="uploadPhoto" :has-photo="!!session.image_url" busy-text="Uploading...">
         <button v-if="session.image_url" type="button" :class="secondaryButton" @click="run(sourdough.removeImage(session.id))">
           Remove photo
         </button>
-        <span v-if="uploading" class="self-center text-sm text-ink/60" role="status">Uploading...</span>
-      </div>
-      <p v-if="photoError" class="mt-2 text-sm text-accent-dark" role="alert">{{ photoError }}</p>
+      </PhotoPicker>
     </section>
 
     <div class="mt-10 border-t border-line pt-6">
@@ -161,7 +161,7 @@
     <ConfirmDialog
       :open="showDeleteSession"
       title="Delete this session?"
-      message="Its ingredients, log, notes and photo will be permanently deleted."
+      message="Its ingredients, log, notes and photos will be permanently deleted."
       confirm-label="Delete"
       @confirm="deleteSession"
       @cancel="showDeleteSession = false"
@@ -169,7 +169,7 @@
     <ConfirmDialog
       :open="entryToDelete !== null"
       title="Delete this entry?"
-      :message="entryToDelete?.note"
+      :message="entryToDelete?.note || 'This photo entry will be permanently deleted.'"
       confirm-label="Delete"
       @confirm="deleteEntry"
       @cancel="entryToDelete = null"
@@ -183,8 +183,9 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSourdoughStore } from '../stores/sourdough'
 import { sessionName, formatDateTime, formatElapsed, toLocalInput, fromLocalInput } from '../lib/sourdough'
 import { formatQuantity } from '../lib/recipeIngredients'
-import { resizeImage } from '../lib/resizeImage'
+import { usePhotoDraft } from '../lib/usePhotoDraft'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import PhotoPicker from '../components/PhotoPicker.vue'
 
 const inputClass = 'rounded-lg border border-line bg-white px-3 py-2 text-base text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20'
 const primaryButton = 'rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-dark transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
@@ -320,26 +321,73 @@ function submitOnEnter(event) {
   event.target.form.requestSubmit()
 }
 
-async function addEntry() {
-  // Enter bypasses the disabled button, so the same guards apply here.
-  if (!newNote.value.trim() || addingEntry.value) return
-  addingEntry.value = true
-  const ok = await run(sourdough.addEntry(session.value.id, newNote.value))
-  addingEntry.value = false
-  if (ok) newNote.value = ''
+// An entry needs text or a photo, and mustn't be sent while its photo is
+// still being prepared.
+const { file: newPhotoFile, url: newPhotoUrl, set: setNewPhoto } = usePhotoDraft()
+const preparingNew = ref(false)
+const canAddEntry = computed(() =>
+  !!(newNote.value.trim() || newPhotoFile.value) && !preparingNew.value && !addingEntry.value)
+
+function chooseNewPhoto(file) {
+  setNewPhoto(file)
 }
+
+async function addEntry() {
+  // Enter bypasses the disabled button, so the same guard applies here.
+  if (!canAddEntry.value) return
+  addingEntry.value = true
+  const attributes = { note: newNote.value, image: newPhotoFile.value }
+  const ok = await run(sourdough.addEntry(session.value.id, attributes))
+  addingEntry.value = false
+  if (ok) {
+    newNote.value = ''
+    setNewPhoto(null)
+  }
+}
+
+const { file: editedPhotoFile, url: editedDraftUrl, set: setEditedPhoto } = usePhotoDraft()
+const preparingEdit = ref(false)
+const savingEntry = ref(false)
+// What the entry will show once saved: a newly chosen photo, else its current one.
+const editedPhotoUrl = computed(() =>
+  editedDraftUrl.value || (editingEntry.value?.removeImage ? null : editingEntry.value?.imageUrl))
+const canSaveEntry = computed(() =>
+  !!(editingEntry.value?.note.trim() || editedPhotoUrl.value) && !preparingEdit.value && !savingEntry.value)
 
 function editEntry(entry) {
   const loggedAt = toLocalInput(entry.logged_at)
-  editingEntry.value = { id: entry.id, note: entry.note, loggedAt, originalLoggedAt: loggedAt }
+  setEditedPhoto(null)
+  preparingEdit.value = false
+  editingEntry.value = {
+    id: entry.id,
+    note: entry.note,
+    loggedAt,
+    originalLoggedAt: loggedAt,
+    imageUrl: entry.image_url,
+    removeImage: false,
+  }
+}
+
+function chooseEditedPhoto(file) {
+  setEditedPhoto(file)
+}
+
+function removeEditedPhoto() {
+  setEditedPhoto(null)
+  editingEntry.value.removeImage = true
 }
 
 async function saveEntry() {
-  const { id, note, loggedAt, originalLoggedAt } = editingEntry.value
-  if (!note.trim()) return
+  if (!canSaveEntry.value) return
+  const { id, note, loggedAt, originalLoggedAt, removeImage } = editingEntry.value
   const attributes = { note }
   if (loggedAt && loggedAt !== originalLoggedAt) attributes.logged_at = fromLocalInput(loggedAt)
+  if (editedPhotoFile.value) attributes.image = editedPhotoFile.value
+  else if (removeImage) attributes.remove_image = true
+
+  savingEntry.value = true
   const ok = await run(sourdough.updateEntry(session.value.id, id, attributes))
+  savingEntry.value = false
   if (ok) editingEntry.value = null
 }
 
@@ -349,32 +397,10 @@ function deleteEntry() {
   run(sourdough.removeEntry(session.value.id, id))
 }
 
-// --- Photo ---
-const uploading = ref(false)
-// Shown beside the photo buttons: the page's top error is far out of view here.
-const photoError = ref(null)
-
-async function uploadPhoto(event) {
-  const input = event.target
-  const file = input.files?.[0]
-  photoError.value = null
-  if (!file) {
-    photoError.value = 'No photo was received. Please try again.'
-    return
-  }
-
-  uploading.value = true
-  try {
-    const result = await sourdough.uploadImage(session.value.id, await resizeImage(file))
-    if (!result.ok) photoError.value = result.errors.join(', ')
-  } catch (e) {
-    photoError.value = `Couldn't read that photo (${e.message || e.name}). Please try again.`
-  } finally {
-    uploading.value = false
-    // Cleared only once the photo has been read, so picking the same file again
-    // still fires `change`.
-    input.value = ''
-  }
+// --- Final result photo ---
+async function uploadPhoto(file) {
+  const result = await sourdough.uploadImage(session.value.id, file)
+  return result.ok ? null : result.errors.join(', ')
 }
 
 async function deleteSession() {
