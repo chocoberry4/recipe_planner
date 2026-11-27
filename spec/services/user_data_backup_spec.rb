@@ -64,7 +64,7 @@ RSpec.describe "User data export and import" do
     create(:shopping_item, user: user, name: "milk", quantity: 2, unit: "l", checked: true)
 
     session = create(:sourdough_session, user: user, title: "Weekend loaf", started_at: 2.days.ago,
-                                         ended_at: 1.day.ago, final_notes: "Open crumb")
+                                         ended_at: 1.day.ago, final_notes: "Open crumb", rating: 4)
     create(:sourdough_entry, sourdough_session: session, note: "Autolyse", logged_at: 2.days.ago)
     photo_only = session.entries.build(note: "", logged_at: 1.day.ago)
     attach_png(photo_only)

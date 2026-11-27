@@ -16,6 +16,8 @@ class SourdoughSession < ApplicationRecord
   end
 
   validates :title, length: { maximum: 200 }
+  # Stars for how the bake turned out; nil means not rated.
+  validates :rating, numericality: { only_integer: true, in: 1..5 }, allow_nil: true
   validate :ends_after_it_starts
 
   private

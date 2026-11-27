@@ -99,6 +99,24 @@ RSpec.describe "Sourdough journal", type: :request do
       expect(record.reload.ended_at).to be_nil
     end
 
+    it "rates a session out of 5 and clears the rating" do
+      patch "#{base}/#{record.id}", params: { sourdough_session: { rating: 4 } }, as: :json
+      expect(response.parsed_body["rating"]).to eq(4)
+
+      patch "#{base}/#{record.id}", params: { sourdough_session: { rating: nil } }, as: :json
+      expect(response).to have_http_status(:ok)
+      expect(record.reload.rating).to be_nil
+    end
+
+    it "rejects a rating that isn't a whole number from 1 to 5" do
+      [ 0, 6, 2.5, "great" ].each do |rating|
+        patch "#{base}/#{record.id}", params: { sourdough_session: { rating: rating } }, as: :json
+
+        expect(response).to have_http_status(:unprocessable_entity)
+      end
+      expect(record.reload.rating).to be_nil
+    end
+
     it "rejects an end before the start" do
       patch "#{base}/#{record.id}", params: { sourdough_session: { ended_at: record.started_at - 1.hour } }, as: :json
 

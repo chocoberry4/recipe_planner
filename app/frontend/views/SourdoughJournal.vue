@@ -47,6 +47,7 @@
               {{ formatDateTime(session.started_at) }}
               <template v-if="session.ended_at"> to {{ formatDateTime(session.ended_at) }}</template>
             </p>
+            <StarRating v-if="session.rating" :model-value="session.rating" readonly class="mt-1" />
             <p v-if="session.final_notes" class="mt-1 truncate text-sm text-ink/70">{{ session.final_notes }}</p>
           </div>
         </router-link>
@@ -61,6 +62,7 @@ import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useSourdoughStore } from '../stores/sourdough'
 import { sessionName, formatDateTime } from '../lib/sourdough'
+import StarRating from '../components/StarRating.vue'
 
 const router = useRouter()
 const auth = useAuthStore()

@@ -108,9 +108,14 @@
               </span>
             </div>
             <p v-if="entry.note" class="mt-1 whitespace-pre-line break-words text-ink/85">{{ entry.note }}</p>
-            <a v-if="entry.image_url" :href="entry.image_url" target="_blank" rel="noopener" class="mt-2 block w-fit">
+            <button
+              v-if="entry.image_url"
+              type="button"
+              class="mt-2 block w-fit cursor-pointer"
+              @click="viewPhoto(entry.image_url, 'Photo for this log entry')"
+            >
               <img :src="entry.image_url" alt="Photo for this log entry" loading="lazy" class="max-h-80 rounded-lg border border-line" />
-            </a>
+            </button>
           </template>
         </li>
       </ol>
@@ -137,6 +142,12 @@
     <!-- Final result -->
     <section ref="finalSection" class="mt-8 scroll-mt-24">
       <h2 class="font-display text-lg font-semibold text-sage">Final result</h2>
+      <div class="mt-2 flex flex-wrap items-center gap-x-3">
+        <StarRating :model-value="session.rating" @update:model-value="saveRating" />
+        <span class="text-sm text-ink/60">
+          {{ session.rating ? `${session.rating} out of 5` : 'Not rated yet' }}
+        </span>
+      </div>
       <textarea
         v-model="notesDraft"
         rows="4"
@@ -146,7 +157,14 @@
       ></textarea>
       <button v-if="notesChanged" type="button" :class="[ primaryButton, 'mt-2' ]" @click="saveNotes">Save notes</button>
 
-      <img v-if="session.image_url" :src="session.image_url" alt="Photo of the dough" class="mt-4 w-full rounded-xl border border-line" />
+      <button
+        v-if="session.image_url"
+        type="button"
+        class="mt-4 block w-full cursor-pointer"
+        @click="viewPhoto(session.image_url, 'Photo of the dough')"
+      >
+        <img :src="session.image_url" alt="Photo of the dough" class="w-full rounded-xl border border-line" />
+      </button>
       <PhotoPicker class="mt-3" :on-photo="uploadPhoto" :has-photo="!!session.image_url" busy-text="Uploading...">
         <button v-if="session.image_url" type="button" :class="secondaryButton" @click="run(sourdough.removeImage(session.id))">
           Remove photo
@@ -174,6 +192,7 @@
       @confirm="deleteEntry"
       @cancel="entryToDelete = null"
     />
+    <ImageModal :src="viewedPhoto?.src" :alt="viewedPhoto?.alt" @close="viewedPhoto = null" />
   </div>
 </template>
 
@@ -186,6 +205,8 @@ import { formatQuantity } from '../lib/recipeIngredients'
 import { usePhotoDraft } from '../lib/usePhotoDraft'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PhotoPicker from '../components/PhotoPicker.vue'
+import StarRating from '../components/StarRating.vue'
+import ImageModal from '../components/ImageModal.vue'
 
 const inputClass = 'rounded-lg border border-line bg-white px-3 py-2 text-base text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/20'
 const primaryButton = 'rounded-full bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-dark transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
@@ -269,6 +290,10 @@ async function endSession() {
 
 function saveNotes() {
   run(sourdough.update(session.value.id, { final_notes: notesDraft.value }))
+}
+
+function saveRating(rating) {
+  run(sourdough.update(session.value.id, { rating }))
 }
 
 // --- Ingredients ---
@@ -395,6 +420,13 @@ function deleteEntry() {
   const { id } = entryToDelete.value
   entryToDelete.value = null
   run(sourdough.removeEntry(session.value.id, id))
+}
+
+// --- Viewing a photo ---
+const viewedPhoto = ref(null)
+
+function viewPhoto(src, alt) {
+  viewedPhoto.value = { src, alt }
 }
 
 // --- Final result photo ---

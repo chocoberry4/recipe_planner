@@ -170,7 +170,7 @@ class UserDataImporter
     return :skipped if @user.sourdough_sessions.exists?(created_at: parse_time(row["created_at"]))
 
     session = @user.sourdough_sessions.create!(
-      row.slice("title", "started_at", "ended_at", "final_notes", "created_at", "updated_at")
+      row.slice("title", "started_at", "ended_at", "final_notes", "rating", "created_at", "updated_at")
     )
     Array(row["entries"]).each { |entry| restore_sourdough_entry(session, entry) }
     Array(row["ingredients"]).each do |ingredient|

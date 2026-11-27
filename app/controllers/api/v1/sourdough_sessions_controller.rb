@@ -18,10 +18,11 @@ module Api
         record.save ? render_session(record, status: :created) : render_errors(record)
       end
 
-      # Sending `ended_at: null` reopens a session; started_at can't be blanked.
+      # Sending `ended_at: null` reopens a session and `rating: null` clears the
+      # rating; started_at can't be blanked.
       def update
         record = find_session(params[:id])
-        attributes = params.require(:sourdough_session).permit(:title, :started_at, :ended_at, :final_notes)
+        attributes = params.require(:sourdough_session).permit(:title, :started_at, :ended_at, :final_notes, :rating)
         attributes.delete(:started_at) if attributes.key?(:started_at) && attributes[:started_at].blank?
 
         record.update(attributes) ? render_session(record) : render_errors(record)

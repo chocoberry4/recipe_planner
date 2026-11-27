@@ -135,6 +135,7 @@ class UserDataExporter
         started_at: time(session.started_at),
         ended_at: time(session.ended_at),
         final_notes: session.final_notes,
+        rating: session.rating,
         **timestamps(session),
         image: image_reference(session.image, "sourdough-#{session.id}"),
         entries: session.entries.sort_by(&:id).map do |entry|

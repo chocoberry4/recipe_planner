@@ -3,7 +3,7 @@ module Api
     class SourdoughSessionSerializer < ActiveModel::Serializer
       EAGER_LOAD = { entries: { image_attachment: :blob }, ingredients: {}, image_attachment: :blob }.freeze
 
-      attributes :id, :title, :started_at, :ended_at, :final_notes, :image_url, :entries, :ingredients
+      attributes :id, :title, :started_at, :ended_at, :final_notes, :rating, :image_url, :entries, :ingredients
 
       def image_url
         photo_url(object)
