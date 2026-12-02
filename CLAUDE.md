@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a monolithic Ruby on Rails 8.0 application called "recipe_planner" designed for comprehensive meal planning, recipe management, and community recipe sharing. The application combines a Rails API backend with a Vue.js frontend in a single codebase.
+This is a monolithic Ruby on Rails 8.0 application called "recipe_planner" (shown in the app as "Plate.it") designed for comprehensive meal planning, recipe management, and community recipe sharing. The application combines a Rails API backend with a Vue.js frontend in a single codebase.
 
 ## Project Vision
 
@@ -26,7 +26,7 @@ Recipe Planner is a comprehensive meal planning and recipe management system tha
 
 ## Architecture
 
-Rails 8.0 API-only backend (`config.api_only = true`) serving a Vue 3 SPA (`app/frontend/`) built with Vite. `PagesController` (an `ActionController::Base` subclass, not `API`) renders the single SPA shell; `config/routes.rb` catches all non-`/api/` paths and routes them there. Auth is cookie/session-based (not tokens) — see `docs/adr/0001-cookie-session-auth.md`.
+Rails 8.0 API-only backend (`config.api_only = true`) serving a Vue 3 SPA (`app/frontend/`) built with Vite. `PagesController` (an `ActionController::Base` subclass, not `API`) renders the single SPA shell; `config/routes.rb` catches all paths outside `/api/` and `/rails/` (ActiveStorage) and routes them there. Auth is cookie/session-based (not tokens) — see `docs/adr/0001-cookie-session-auth.md`.
 
 All non-obvious architecture decisions, the recipe-import/autosort design, and the unit/bolt task breakdown are tracked under `docs/` (AI-DLC process): `docs/intent/`, `docs/adr/`, `docs/design/`, `docs/units/`, `docs/bolts/`. Check `docs/bolts/*/tasks.md` for what's actually been built vs. still planned before assuming a feature exists.
 
@@ -51,14 +51,30 @@ docker-compose exec -e RAILS_ENV=test -e DATABASE_URL=postgres://postgres:postgr
 
 **Linting:** `docker-compose exec web bundle exec rubocop`
 
+**Security scan:** `docker-compose exec web bundle exec brakeman -q --no-pager` (`bin/brakeman` exits early in the container).
+
+**Local gotchas:**
+- If another project's Postgres already holds port 5432, add a second compose file that remaps this one (`ports: !override ["5433:5432"]` on the `postgres` service) and pass both with `-f`.
+- After a migration, `docker-compose restart web` — the running dev server keeps a stale schema cache (new columns raise `NoMethodError`).
+- Don't use `npx vite build` as a throwaway build check: `vite-plugin-ruby` ignores `--outDir` and writes into `public/vite-dev`, which can then serve stale assets.
+
 See [k8s/README.md](k8s/README.md) for Kubernetes deployment instructions including SSL/TLS setup, scaling, and troubleshooting.
 
 ## Deployment
 
 Two independent deployment paths run from the same `Dockerfile`/image:
 
-- **GCP + Kamal** (primary): `config/deploy.yml` + `.kamal/secrets`, deployed via `bin/kamal deploy` — also wired into `.github/workflows/ci.yml`'s `deploy` job on every push. Runs on a free-tier e2-micro VM (1 shared vCPU, 1GB RAM + a 2GB swap file) with no domain/TLS cert yet, hence `proxy.ssl: false`.
-- **Unraid** (self-hosted alternative): `unraid/docker-compose.yml` + a sibling, gitignored `unraid/.env` for secrets. Pulls from a self-hosted Docker Registry v2 on the LAN (`192.168.50.181:5000`) — build+push is manual from a dev machine, since GitHub Actions runners can't reach LAN IPs, so this path isn't part of CI.
+- **GCP + Kamal**: `config/deploy.yml` + `.kamal/secrets`, deployed via `bin/kamal deploy` — also wired into `.github/workflows/ci.yml`'s `deploy` job, which is **currently disabled** (`if: false`), so pushing to `main` deploys nothing. Runs on a free-tier e2-micro VM (1 shared vCPU, 1GB RAM + a 2GB swap file) with no domain/TLS cert yet, hence `proxy.ssl: false`.
+- **Unraid** (self-hosted alternative): `unraid/docker-compose.yml` + a sibling, gitignored `unraid/.env` for secrets. Pulls from a self-hosted Docker Registry v2 on the LAN (`192.168.50.181:5000`) — build+push is manual from a dev machine, since GitHub Actions runners can't reach LAN IPs, so this path isn't part of CI. This is the instance in day-to-day use (`http://192.168.50.181:8081`).
+
+**Updating Unraid** (only when asked to deploy):
+1. `git push origin main`
+2. `docker build -t 192.168.50.181:5000/recipe_planner:latest .` then `docker push` the same tag; check the change is really in the image (`docker run --rm --entrypoint sh <image> -c '...'`, built frontend assets are in `public/vite/assets/`).
+3. The user presses **force update** on the `recipe_planner` container in Unraid (Docker tab, Advanced View) — SSH to the NAS is refused. Migrations run at container boot (`db:prepare`). Leave the database containers alone: `recipe_planner-db` holds the data, and any other Postgres container there belongs to a different project.
+
+To tell from the LAN which release is running, request an endpoint the new release added without logging in: 401 means it's there, 404 means the old image is still running.
+
+**CI note (seen 2026-11-27):** GitHub Actions runs have been failing because `ubuntu-latest` moved to a runner with no prebuilt Ruby 3.4.6; pinning `ubuntu-24.04` is the likely fix (not yet applied). Brakeman also warns that Rails 8.0.5 is past end of support.
 
 **No real TLS terminates in front of either deployment yet.** `config/environments/production.rb`'s `assume_ssl`/`force_ssl` and `config/application.rb`'s `session_store` `secure:` option were both previously tied to `Rails.env.production?` alone — which silently broke login/signup, since browsers refuse to store/send back a cookie marked `Secure` over a non-HTTPS connection. Both are now hardcoded off; only flip them back once a real domain + TLS cert sits in front of the app.
 
@@ -142,8 +158,8 @@ Two independent deployment paths run from the same `Dockerfile`/image:
 ## Data Models
 
 ### Implemented
-- **User**: accounts + cookie-session authentication; also carries planner display preferences (`show_breakfast/lunch/dinner/snack` booleans, `home_view` enum) — see `docs/design/meal-planning-calendar.md`
-- **Recipe**: title, description, instructions
+- **User**: accounts + cookie-session authentication; also carries planner display preferences (`show_breakfast/lunch/dinner/snack` booleans, `home_view` enum — see `docs/design/meal-planning-calendar.md`) and opt-in feature flags (`tandoor_import_enabled`, `sourdough_journal_enabled`)
+- **Recipe**: title, description, `source_url`, `duration_minutes`, optional `servings`, and an image (pasted `image_url` *or* ActiveStorage upload, never both)
 - **Ingredient**: ingredient master list
 - **RecipeIngredient**: join model linking recipes to ingredients, with `preparation` and optional group membership
 - **RecipeIngredientGroup**: named sub-groups of ingredients (e.g. "Marinade") — see `docs/adr/0003-first-class-ingredient-groups.md`
@@ -152,10 +168,12 @@ Two independent deployment paths run from the same `Dockerfile`/image:
 - **Tag** / **RecipeTag**: recipe categorization tags, many-to-many via `RecipeTag`; user-entered free text normalized (strip/downcase) on write
 - **TagPin**: per-user "pinned" tags (set on the Settings page) that surface first in the recipe index's tag-filter row
 - **MealPlan**: a recipe *or freeform label* scheduled onto a `date` + fixed `meal_type` (breakfast/lunch/dinner/snack), drag-and-drop movable between slots; see `docs/design/meal-planning-calendar.md`
+- **ShoppingItem**: one line on a user's flat shopping list (name, quantity, unit, checked)
+- **SourdoughSession** / **SourdoughEntry** / **SourdoughIngredient**: the sourdough journal; sessions and entries each take one photo via the `SourdoughPhoto` concern, sessions an optional 1–5 `rating`
+- **TandoorImport**: progress record for a background Tandoor zip import
 
 ### Planned
-- **ShoppingList**: Generated shopping lists
-- **ShoppingListItem**: Individual items on shopping lists
+- **ShoppingList** / **ShoppingListItem**: lists generated from planned meals. Tables and models with these names (and `PantryItem`) exist from the original schema, but the shopping list feature uses `ShoppingItem`
 - **Category**: Recipe categories (meal type, cuisine, etc.)
 
 ### User Preference Models
@@ -238,11 +256,26 @@ Two independent deployment paths run from the same `Dockerfile`/image:
 
 - **2026-07-28 follow-up #3 — copy a planner chip to other days of the week**: `Planner.vue`'s week-view chips gained a "Copy to another day" icon button (next to the existing Add/Remove ones) alongside a new `CopyToDayModal.vue` component - a small dialog (same `Teleport`'d-overlay pattern as `ConfirmDialog.vue`) showing the current week's 7 days as circles labeled with their single-letter weekday initial (`Intl`'s `weekday: 'narrow'` format, which correctly disambiguates Tue/Thu and Sat/Sun under the hood despite both rendering as "T"/"S"). Clicking a circle immediately copies the chip (same recipe or freeform label, same meal_type) onto that day via the existing `mealPlans.create`/`addPlan` path - no new backend endpoint needed. The modal stays open after a click (so several days can be picked in one pass) and gives clicked circles a filled "copied" state as feedback; the chip's own source day is shown disabled so copying onto itself isn't offered. Verified live via Playwright: opened the modal from both a real-recipe chip and a freeform-label chip, multi-selected two target days in one modal session, confirmed both landed correctly (including the freeform label keeping its own "Add" shortcut on the copy), and confirmed the source day's circle was disabled. Frontend-only change, no RSpec suite impact.
 
+- **2026-11-16 — servings scaling, ingredient reorganising, shopping list (ad-hoc, no bolt directory)**:
+  - `recipes.servings`: editable on the review page, read from `recipeYield` on URL import. The detail page's servings stepper rescales quantities for viewing only (`scaleFactor`/`formatQuantity` in `lib/recipeIngredients.js`); step mode inherits it via `?servings=`.
+  - Each ingredient has a "Buy now" link (Ocado search by ingredient name, so a stray word in the name pollutes the search) and an "Add to list" button that adds the scaled quantity.
+  - `/shopping-list` + `shopping_items` API: adding the same name+unit again merges into the existing line and un-ticks it.
+  - `RecipeReview.vue` has `ReorganiseIngredientsModal.vue` (order and groups), `ReorganiseStepsModal.vue` (move ingredients between steps) and "Auto-reorganise" (`POST /api/v1/recipes/:id/autosort`, which **replaces** all existing step assignments).
+
+- **2026-11-26/27 — sourdough journal (ad-hoc, no bolt directory)**: off by default, toggled in Settings; its API 404s unless enabled (`SourdoughBaseController`). A session has start/end times, free-text ingredient lines, a timestamped editable log (each entry takes text, a photo or both), final notes, a final photo and a star rating, and appears on every day it covers in the planner's week and month views. Every write returns the whole session. Enter submits a log entry on computers only (Shift+Enter for a new line). Photos open in `ImageModal.vue`; `PhotoPicker.vue` offers camera or library.
+  - **iPad upload gotcha**: read the file into memory *before* clearing the file input (`lib/resizeImage.js`), or camera photos silently vanish.
+
+- **2026-11-26 — backup download/restore**: Settings → `GET/POST /api/v1/data_backup`, `UserDataExporter`/`UserDataImporter`. The zip covers the current user's recipes, tags, planner, shopping list, sourdough journal, preferences and uploaded photos. Restore only adds what's missing (preferences are overwritten) and treats the file as untrusted. **New user-owned data or columns need adding to both services.**
+
+- **Adding recipes from other sites**: done through the app's UI with the global `/add-recipe <url> [tags] [servings=N]` skill (lives in `~/.claude/commands/`, not this repo). It tries URL import first and falls back to Paste text, which sites that block fetching or render client-side need.
+
+Latest verified state (2026-11-27): 267 RSpec examples, 0 failures, 1 pending; RuboCop clean.
+
 ### Next up (per `docs/units/`)
-No unit briefs exist yet for what comes next — pick from "Future Enhancements" below (shopping lists, portion scaling, nutritional info are the nearest Phase 1 remainder). A good next real-world-testing candidate: import a recipe with *multiple* ungrouped sections to see how often Tier 2.5's single-label/single-run restriction actually bails out in practice. On the planner: drag-and-drop rescheduling and a reorder/PATCH endpoint were deliberately deferred (see `docs/design/meal-planning-calendar.md`) — natural next slice if the add/remove-only flow proves too slow in practice. If the "Today's meals" home_view report resurfaces against the actual production deployment, re-check whether GCP/Kamal auto-deploy (still disabled per the 2026-07-22 follow-up) has caught up to `main` before assuming a code bug.
+No unit briefs exist yet for what comes next — pick from "Future Enhancements" below (generating the shopping list from planned meals and nutritional info are the nearest Phase 1 remainder). A good next real-world-testing candidate: import a recipe with *multiple* ungrouped sections to see how often Tier 2.5's single-label/single-run restriction actually bails out in practice. On the planner: chips can be dragged between days and slots, but reordering within a slot isn't supported. If the "Today's meals" home_view report resurfaces against the actual production deployment, re-check whether GCP/Kamal auto-deploy (still disabled per the 2026-07-22 follow-up) has caught up to `main` before assuming a code bug.
 
 ### Future Enhancements (Phase 2/3, not yet scheduled into units)
-1. Shopping list generation, portion scaling, nutritional info (Phase 1 remainder); meal-planning drag-and-drop reorder
+1. Shopping list generation from planned meals, nutritional info (Phase 1 remainder); reordering within a planner slot
 2. Multi-user household features (Phase 2)
 3. Community and social features (Phase 3)
 4. Browser bookmarklet import ("Save to Recipe Planner" from any recipe site, Yummly-style) — see "Future extension" in `docs/design/recipe-import-and-autosort.md` for the thin-vs-fat approach
